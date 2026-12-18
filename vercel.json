@@ -1,5 +1,11 @@
 {
   "buildCommand": "npm --prefix frontend ci --no-audit --no-fund && npm --prefix frontend run build",
+  "framework": null,
   "outputDirectory": "frontend/dist",
-  "framework": null
+  "rewrites": [
+    {
+      "destination": "/index.html",
+      "source": "/(.*)"
+    }
+  ]
 }

@@ -46,7 +46,7 @@ New users must enter their own profile and nutrition targets before plans are ge
 - Verify the signed-in flows in a Preview deployment before promoting or merging to Production.
 - See [docs/release-process.md](docs/release-process.md) for the exact-commit Preview-to-Production workflow. Promote the tested Vercel Preview deployment rather than rebuilding a different commit for Production.
 - Run `supabase start` and `supabase test db` for local schema/RLS coverage. The authenticated Playwright UAT is `npm --prefix frontend run test:e2e`; it requires a dedicated, onboarded test account and a Preview URL via `E2E_BASE_URL`, `E2E_USER_EMAIL`, and `E2E_USER_PASSWORD`.
-- OAuth provider setup is managed in Supabase Authentication. Configure the provider's client credentials and allowed redirect URLs in Supabase; do not commit credentials.
+- OAuth provider setup is managed in Supabase Authentication. Configure the provider's client credentials and allowed redirect URLs in Supabase; do not commit credentials. The Google sign-in button is hidden unless `VITE_ENABLE_GOOGLE_AUTH=true` is set at build time — only enable it after the Google provider is configured in Supabase, otherwise users land on a raw Supabase error page.
 - The separate Spring API still uses its local PostgreSQL/Flyway schema and is not the current frontend data path.
 
 ## Current application structure

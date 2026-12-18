@@ -3,6 +3,12 @@ import { Activity, Apple, BarChart3, ChevronDown, Clock, Dumbbell, Eye, EyeOff, 
 import { api } from "./api";
 import { emptyProfile } from "./data";
 import { authErrorMessage } from "./lib/auth";
+import { authModeFromPath, isKnownPath, pathForAuthMode } from "./lib/routing";
+
+// Google sign-in stays hidden until the provider is enabled in Supabase Auth
+// and this flag is turned on at build time. Showing it earlier sends users
+// to a raw Supabase error page ("Unsupported provider: provider is not enabled").
+const GOOGLE_AUTH_ENABLED = import.meta.env.VITE_ENABLE_GOOGLE_AUTH === "true";
 import { calculateRecommendedTargets, localDateString } from "./lib/activity";
 import { isStepCount, isWeightKg } from "./lib/validation";
 import { supabase } from "./supabaseClient";
@@ -12,13 +18,47 @@ const TrainingPage = lazy(() => import("./pages/TrainingPage"));
 const ProgressPage = lazy(() => import("./pages/ProgressPage"));
 const ProfilePage = lazy(() => import("./pages/ProfilePage"));
 
-function AuthScreen({ initialError = "" }) {
-  const [mode, setMode] = useState("register");
+function AuthScreen({ initialError = "", initialMode = "register", onModeChange }) {
+  const [mode, setMode] = useState(initialMode);
   const [form, setForm] = useState({ firstName: "", lastName: "", dob: "", email: "", password: "" });
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
+
+  // Keep the form in sync when the URL changes (deep link, Back/Forward).
+  useEffect(() => { setMode(initialMode); }, [initialMode]);
+
+  // A page restored from the back/forward cache (e.g. pressing Back after
+  // an OAuth redirect) must never come back with a stuck "Please wait…".
+  useEffect(() => {
+    const resetPending = () => { setBusy(false); setGoogleBusy(false); };
+    window.addEventListener("pageshow", resetPending);
+    return () => window.removeEventListener("pageshow", resetPending);
+  }, []);
+
+  function switchMode(nextMode) {
+    setMode(nextMode);
+    setError("");
+    setNotice("");
+    // Never carry a revealed (or typed) password across auth modes.
+    setShowPassword(false);
+    setForm(current => ({ ...current, password: "" }));
+    onModeChange?.(nextMode);
+  }
+
+  async function continueWithGoogle() {
+    setError("");
+    setNotice("");
+    setGoogleBusy(true);
+    try {
+      await api.loginWithGoogle();
+    } catch (err) {
+      setError(authErrorMessage(err, "sign in with Google"));
+      setGoogleBusy(false);
+    }
+  }
 
   async function submit(e) {
     e.preventDefault();
@@ -43,17 +83,23 @@ function AuthScreen({ initialError = "" }) {
   }
 
   return <main className="auth-shell">
-    <div className="auth-brand"><span className="brand-mark">RC</span><span>RC TRAINER</span></div>
-    <section className="auth-card">
+    <header className="auth-header">
+      <div className="auth-brand"><span className="brand-mark">RC</span><span>RC TRAINER</span></div>
+      <nav className="auth-header-actions" aria-label="Account">
+        <button type="button" className={mode === "login" ? "active" : ""} aria-current={mode === "login" ? "page" : undefined} onClick={() => switchMode("login")}>Sign in</button>
+        <button type="button" className={mode === "register" ? "active" : ""} aria-current={mode === "register" ? "page" : undefined} onClick={() => switchMode("register")}>Create account</button>
+      </nav>
+    </header>
+    <section className="auth-card" aria-labelledby="auth-heading">
       <div className="eyebrow">YOUR TRAINING. YOUR PROGRESS.</div>
-      <h1>{mode === "register" ? "Build your stronger self." : mode === "reset" ? "Reset your password." : "Welcome back."}</h1>
+      <h1 id="auth-heading">{mode === "register" ? "Build your stronger self." : mode === "reset" ? "Reset your password." : "Welcome back."}</h1>
       <p className="muted">A clearer plan for every workout and every meal.</p>
-      {initialError && <p className="error">{initialError}</p>}
+      {initialError && <p className="error" role="alert">{initialError}</p>}
       {mode === "reset"
-        ? <button className="text-button" type="button" onClick={() => { setMode("login"); setError(""); setNotice(""); }}>Back to sign in</button>
+        ? <button className="text-button" type="button" onClick={() => switchMode("login")}>Back to sign in</button>
         : <div className="auth-switch">
-          <button className={mode === "register" ? "active" : ""} onClick={() => { setMode("register"); setError(""); setNotice(""); }}>Create account</button>
-          <button className={mode === "login" ? "active" : ""} onClick={() => { setMode("login"); setError(""); setNotice(""); }}>Sign in</button>
+          <button type="button" aria-pressed={mode === "register"} className={mode === "register" ? "active" : ""} onClick={() => switchMode("register")}>Create account</button>
+          <button type="button" aria-pressed={mode === "login"} className={mode === "login" ? "active" : ""} onClick={() => switchMode("login")}>Sign in</button>
         </div>}
       <form onSubmit={submit} className="form-grid">
         {mode === "register" && <>
@@ -71,32 +117,39 @@ function AuthScreen({ initialError = "" }) {
             <div className="password-input-wrap">
               <input
                 required
-                minLength={8}
+                minLength={mode === "register" ? 8 : undefined}
                 type={showPassword ? "text" : "password"}
                 autoComplete={mode === "register" ? "new-password" : "current-password"}
+                aria-describedby={mode === "register" ? "password-rules" : undefined}
                 value={form.password}
                 onChange={e => setForm({ ...form, password: e.target.value })}
-                placeholder="At least 8 characters"
+                placeholder={mode === "register" ? "At least 8 characters" : "Your password"}
               />
               <button
                 type="button"
                 className="password-toggle-btn"
                 onClick={() => setShowPassword(!showPassword)}
                 aria-label={showPassword ? "Hide password" : "Show password"}
-                tabIndex={-1}
               >
                 {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
               </button>
             </div>
+            {mode === "register" && <span id="password-rules" className="field-hint">Use at least 8 characters. A longer passphrase is stronger.</span>}
           </label>
         )}
-        {error && <p className="error full">{error}</p>}
-        {notice && <p className="muted full" role="status">{notice}</p>}
+        {error && <p className="error full" role="alert">{error}</p>}
+        {notice && <p className="notice full" role="status">{notice}</p>}
         <button className="primary full" disabled={busy}>
           {busy ? "Please wait…" : mode === "register" ? "Create account" : mode === "reset" ? "Send reset link" : "Sign in"}
         </button>
       </form>
-      {mode === "login" && <button className="text-button" type="button" onClick={() => { setMode("reset"); setError(""); setNotice(""); }}>Forgot password?</button>}
+      {GOOGLE_AUTH_ENABLED && mode !== "reset" && <>
+        <div className="auth-divider" aria-hidden="true"><span>or</span></div>
+        <button className="secondary full" type="button" disabled={busy || googleBusy} onClick={continueWithGoogle}>
+          {googleBusy ? "Redirecting…" : "Continue with Google"}
+        </button>
+      </>}
+      {mode === "login" && <button className="text-button" type="button" onClick={() => switchMode("reset")}>Forgot password?</button>}
       <p className="auth-legal">By continuing, you agree to use RC Trainer as a fitness tracking tool, not as a substitute for professional medical advice.</p>
     </section>
   </main>;
@@ -109,6 +162,12 @@ function PasswordRecoveryScreen({ onComplete }) {
   const [showConfirmation, setShowConfirmation] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const resetPending = () => setBusy(false);
+    window.addEventListener("pageshow", resetPending);
+    return () => window.removeEventListener("pageshow", resetPending);
+  }, []);
 
   async function submit(event) {
     event.preventDefault();
@@ -150,7 +209,6 @@ function PasswordRecoveryScreen({ onComplete }) {
               className="password-toggle-btn"
               onClick={() => setShowPassword(!showPassword)}
               aria-label={showPassword ? "Hide password" : "Show password"}
-              tabIndex={-1}
             >
               {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
             </button>
@@ -171,7 +229,6 @@ function PasswordRecoveryScreen({ onComplete }) {
               className="password-toggle-btn"
               onClick={() => setShowConfirmation(!showConfirmation)}
               aria-label={showConfirmation ? "Hide password" : "Show password"}
-              tabIndex={-1}
             >
               {showConfirmation ? <EyeOff size={16} /> : <Eye size={16} />}
             </button>
@@ -361,6 +418,18 @@ function Onboarding({ profile, onSave, error }) {
   </main>;
 }
 
+function NotFoundScreen({ onHome }) {
+  return <main className="auth-shell">
+    <div className="auth-brand"><span className="brand-mark">RC</span><span>RC TRAINER</span></div>
+    <section className="auth-card" aria-labelledby="not-found-heading">
+      <div className="eyebrow">404</div>
+      <h1 id="not-found-heading">That page doesn't exist.</h1>
+      <p className="muted">The link may be mistyped or out of date. Head back home to keep training.</p>
+      <button className="primary full" type="button" onClick={onHome}>Back to RC Trainer</button>
+    </section>
+  </main>;
+}
+
 const nav = [
   { id: "overview", label: "Overview", icon: Home },
   { id: "nutrition", label: "Meals", icon: Apple },
@@ -380,6 +449,39 @@ export default function App() {
   const [profileSaveError, setProfileSaveError] = useState("");
   const [profile, setProfile] = useState(emptyProfile);
   const [tab, setTab] = useState("overview");
+  const [route, setRoute] = useState(() => window.location.pathname);
+
+  function navigate(path, { replace = false } = {}) {
+    if (window.location.pathname !== path) {
+      window.history[replace ? "replaceState" : "pushState"](null, "", path);
+    }
+    setRoute(path);
+  }
+
+  useEffect(() => {
+    const onPopState = () => setRoute(window.location.pathname);
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  // OAuth providers redirect back with error details in the query/hash.
+  // Show a friendly message in-app and strip the raw error from the URL.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const description = params.get("error_description") || hashParams.get("error_description");
+    const code = params.get("error") || hashParams.get("error");
+    if (!description && !code) return;
+    setAuthError(authErrorMessage(new Error(description || code), "sign in"));
+    window.history.replaceState(null, "", "/login");
+    setRoute("/login");
+  }, []);
+
+  // Signed-in users landing on an auth URL go to the app root.
+  useEffect(() => {
+    if (authenticated && route !== "/" && isKnownPath(route)) navigate("/", { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authenticated, route]);
 
   // Date selection & history navigation
   const todayStr = localDateString();
@@ -767,7 +869,13 @@ export default function App() {
     return <PasswordRecoveryScreen onComplete={() => { setPasswordRecovery(false); setToast("Password updated."); }} />;
   }
 
-  if (!authenticated) return <AuthScreen initialError={authError} />;
+  if (!isKnownPath(route)) return <NotFoundScreen onHome={() => navigate("/")} />;
+
+  if (!authenticated) return <AuthScreen
+    initialError={authError}
+    initialMode={authModeFromPath(route) || "register"}
+    onModeChange={mode => navigate(pathForAuthMode(mode))}
+  />;
 
   if (profileLoading) {
     return <main className="auth-shell">
