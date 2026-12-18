@@ -1,10 +1,5 @@
 export function authErrorMessage(error, action) {
   const message = typeof error?.message === "string" ? error.message.trim() : "";
-  // Never surface raw provider errors (e.g. Supabase's
-  // "Unsupported provider: provider is not enabled") to users.
-  if (/unsupported provider|provider is not enabled/i.test(message)) {
-    return "That sign-in option isn't available right now. Please sign in with your email and password instead.";
-  }
   if (message && message !== "{}" && message !== "[object Object]") return message;
 
   const details = [];
