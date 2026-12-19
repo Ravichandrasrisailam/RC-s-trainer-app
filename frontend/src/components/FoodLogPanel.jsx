@@ -4,6 +4,8 @@ import { api } from "../api";
 import { ProgressBar } from "./ui";
 import { computeDailyTargets } from "../lib/targets";
 import { macrosForGrams, progressPercent, searchFoods, sumItems } from "../lib/nutrition";
+import RestOfTodayPanel from "./RestOfTodayPanel";
+import FreeTextLogPanel from "./FreeTextLogPanel";
 
 const MEAL_TYPES = ["Breakfast", "Lunch", "Dinner", "Snack", "Pre-workout", "Post-workout", "Meal"];
 
@@ -29,10 +31,13 @@ function TargetRow({ label, consumed, target, unit, color }) {
   );
 }
 
-// Phase 1 food-database logging: search a food, pick grams, log it, and see
-// today's totals against code-computed daily targets. All numbers come from
-// lib/nutrition.js + lib/targets.js — no AI estimates in this panel.
-export default function FoodLogPanel({ profile }) {
+// Phase 1 food-database logging + Phase 2a adaptive panels. Search, typed
+// logging and "rest of today" suggestions all write to meal_log_items and
+// share this component's state, so logging anywhere refreshes the progress
+// bars and remaining macros everywhere. `legacyMeals` are today's old
+// meal_logs rows (pre-Phase-2a AI estimates); they count towards today's
+// totals exactly once alongside the database items.
+export default function FoodLogPanel({ profile, legacyMeals = [] }) {
   const [foods, setFoods] = useState([]);
   const [items, setItems] = useState([]);
   const [unavailable, setUnavailable] = useState(false);
@@ -56,7 +61,7 @@ export default function FoodLogPanel({ profile }) {
         basis: { assumptions: [] }
       };
   const assumptions = computedTargets.basis?.assumptions || [];
-  const totals = useMemo(() => sumItems(items), [items]);
+  const totals = useMemo(() => sumItems([...items, ...legacyMeals]), [items, legacyMeals]);
   const results = useMemo(
     () => (query.trim() ? searchFoods(foods, query).slice(0, 8) : []),
     [foods, query]
@@ -83,6 +88,32 @@ export default function FoodLogPanel({ profile }) {
     })();
     return () => { active = false; };
   }, []);
+
+  // The old estimate / planned-meal flow now writes to meal_log_items too
+  // (api.logMeal) and announces it, so remaining macros refresh without a
+  // page reload instead of going stale.
+  useEffect(() => {
+    let active = true;
+    async function refreshItems() {
+      try {
+        const itemResult = await api.getTodayMealItems();
+        if (!active) return;
+        setItems(itemResult.items);
+        if (itemResult.unavailable) setUnavailable(true);
+      } catch {
+        // Keep showing the last known items; the next log will retry.
+      }
+    }
+    window.addEventListener("rc-trainer:meal-logged", refreshItems);
+    return () => {
+      active = false;
+      window.removeEventListener("rc-trainer:meal-logged", refreshItems);
+    };
+  }, []);
+
+  function handleLogged(item) {
+    setItems(previous => (previous.some(existing => existing.id === item.id) ? previous : [...previous, item]));
+  }
 
   // Persist today's computed targets once (insert-only; first save for the
   // date wins). Failure here never blocks logging.
@@ -139,6 +170,7 @@ export default function FoodLogPanel({ profile }) {
   }
 
   return (
+    <>
     <section className="panel food-log-panel">
       <div className="panel-heading">
         <div>
@@ -151,7 +183,7 @@ export default function FoodLogPanel({ profile }) {
       {unavailable && (
         <p className="muted food-log-note" role="status">
           The food database is not set up on the server yet, so search and logging here are paused.
-          Your existing meal logging below still works.
+          Your existing meal logging below still works and still counts towards today's totals.
         </p>
       )}
       {error && <p className="error" role="alert">{error}</p>}
@@ -243,7 +275,9 @@ export default function FoodLogPanel({ profile }) {
             <div className="meal-dot"><Apple size={17} /></div>
             <div className="meal-info">
               <strong>{item.name}</strong>
-              <span className="muted">{item.mealType} · {formatNumber(item.quantity_g)}g</span>
+              <span className="muted">
+                {item.mealType} · {item.foodId ? `${formatNumber(item.quantity_g)}g` : "estimated portion"}
+              </span>
             </div>
             <div className="meal-macros">
               <strong>{formatNumber(item.kcal)} kcal</strong>
@@ -261,5 +295,16 @@ export default function FoodLogPanel({ profile }) {
         ))}
       </div>
     </section>
+    <FreeTextLogPanel foods={foods} unavailable={unavailable} onLogged={handleLogged} />
+    <RestOfTodayPanel
+      profile={profile}
+      foods={foods}
+      items={items}
+      legacyMeals={legacyMeals}
+      targets={targets}
+      unavailable={unavailable}
+      onLogged={handleLogged}
+    />
+    </>
   );
 }

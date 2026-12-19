@@ -53,13 +53,13 @@ export default function MealsPage({
       <div className="goal-chip"><Utensils size={15} /> Daily Meal Schedule</div>
     </PageIntro>
 
-    {!isReadOnly && <FoodLogPanel profile={profile} />}
+    {!isReadOnly && <FoodLogPanel profile={profile} legacyMeals={meals.filter(meal => meal.source === "legacy")} />}
 
     <section className="panel">
       <div className="panel-heading">
         <div>
           <h3>Scheduled Daily Meals</h3>
-          <p className="muted">Structured timing and portions to hit your daily protein and calorie targets.</p>
+          <p className="muted">Structured timing and portions to hit your daily protein and calorie targets. Logging a planned meal counts once in the same daily totals above — do not also log it by search or typing.</p>
         </div>
       </div>
 
@@ -113,14 +113,14 @@ export default function MealsPage({
       <section className="panel">
         <div className="panel-heading">
           <div>
-            <h3>Estimate & Log a Meal</h3>
-            <p className="muted">Describe whatever food and portion you consumed (e.g. 1 cup rice, 1 bowl dal, 150g chicken breast or paneer with curd and salad).</p>
+            <h3>Estimate & Log a Meal (AI estimate)</h3>
+            <p className="muted">For meals the food database cannot match. The AI estimate is saved into the same daily log and totals above, so log each meal in one place only. For exact numbers, prefer “Log by typing”.</p>
           </div>
         </div>
         <textarea rows={3} value={mealText} onChange={e => setMealText(e.target.value)} placeholder="Describe what you ate (e.g., 2 rotis with dal and 150g chicken curry, 1 bowl yogurt)…" />
         {mealError && <p className="error">{mealError}</p>}
         <div className="ai-actions">
-          <span className="muted">Specify portions for the most accurate macro estimation.</span>
+          <span className="muted">Specify portions for the most accurate estimate. Estimates are approximate.</span>
           <button className="primary" disabled={mealBusy || !mealText.trim()} onClick={addMeal}>
             {mealBusy ? "Estimating…" : "Estimate & add meal"}
           </button>

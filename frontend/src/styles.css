@@ -412,3 +412,41 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   .food-log-search .food-log-field:first-child{grid-column:1/-1}
   .food-log-search .primary{grid-column:1/-1;width:100%}
 }
+
+/* Phase 2a adaptive meals + free-text logging */
+.adaptive-panel,.free-text-panel{margin-bottom:15px}
+.adaptive-refresh{white-space:nowrap}
+.adaptive-remaining{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-bottom:16px}
+.adaptive-chip{border:1px solid var(--line);background:#141a15;border-radius:10px;padding:10px 12px;display:grid;gap:4px}
+.adaptive-chip .muted{font-size:9px;letter-spacing:.12em;text-transform:uppercase}
+.adaptive-chip strong{font-size:13px}
+.adaptive-chip.over{border-color:#8a5a4a}
+.adaptive-chip.over strong{color:#ff9a91}
+.adaptive-allergies{margin-bottom:8px}
+.adaptive-allergies>.muted{font-size:9px;letter-spacing:.14em}
+.adaptive-allergy-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.adaptive-allergy-chip{border:1px solid var(--line);background:#141a15;color:#c5cec3;border-radius:30px;padding:7px 12px;font-size:11px}
+.adaptive-allergy-chip.active{background:#d5f19f;color:#1b2416;border-color:#d5f19f;font-weight:700}
+.adaptive-meal{margin-top:18px}
+.adaptive-meal-heading{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.adaptive-meal-heading h4{font:700 13px Manrope;margin:0;display:flex;align-items:center;gap:6px}
+.adaptive-meal-heading .muted{font-size:11px}
+.adaptive-meal-heading .secondary{margin-left:auto;padding:8px 12px}
+.adaptive-log-button{white-space:nowrap}
+.free-text-input-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px}
+.free-text-item{align-items:flex-start}
+.free-text-item select{margin-top:6px;max-width:260px}
+.free-text-grams{display:grid;gap:4px;font-size:9px;letter-spacing:.12em}
+.free-text-grams input{width:84px;text-align:center}
+.free-text-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:14px}
+.free-text-actions .muted{font-size:11px}
+.free-text-meal-type{display:flex;align-items:center;gap:8px;margin-left:auto}
+.free-text-meal-type .muted{font-size:9px;letter-spacing:.12em}
+.free-text-meal-type select{width:auto}
+@media(max-width:680px){
+  .adaptive-remaining{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .free-text-input-row{grid-template-columns:1fr}
+  .free-text-input-row .secondary{width:100%}
+  .free-text-meal-type{margin-left:0}
+  .free-text-actions .primary{width:100%}
+}
