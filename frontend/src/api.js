@@ -49,6 +49,9 @@ function profileFromRow(row, user) {
     country: row?.country || user?.user_metadata?.country || "",
     city: row?.city || user?.user_metadata?.city || "",
     dietaryPreference: row?.dietary_preference || user?.user_metadata?.dietary_preference || "NON_VEG",
+    // No profiles.allergies column yet; read it when present so the
+    // adaptive engine can respect it without another frontend change.
+    allergies: row?.allergies || user?.user_metadata?.allergies || [],
     workoutTiming: row?.workout_timing || user?.user_metadata?.workout_timing || "EVENING",
     equipmentAccess: row?.equipment_access || user?.user_metadata?.equipment_access || "FULL_GYM",
     injuriesOrConditions: row?.injuries_or_conditions || user?.user_metadata?.injuries_or_conditions || "",
@@ -247,6 +250,14 @@ export const api = {
     return profileFromRow(data, { ...user, user_metadata: { ...user.user_metadata, ...metaPayload } });
   },
 
+  // Phase 2a seam: the old estimate-and-log / planned-meal flow writes to
+  // meal_log_items (custom_name, snapshotted macros) instead of meal_logs,
+  // so every log lands in exactly one table and the adaptive remaining
+  // macros, progress bars and history totals all agree. quantity_g is a
+  // nominal 100 for these unweighed estimates; the UI labels them
+  // "estimated portion" rather than showing a made-up weight. If the
+  // Phase 1 tables are not applied yet, fall back to the legacy table so
+  // logging never breaks.
   logMeal: async (meal) => {
     const title = meal.name || meal.title || "Meal";
     const nutrition = ["calories", "protein", "carbs", "fats", "fiber"].map(key => Number(meal[key] || 0));
@@ -259,6 +270,36 @@ export const api = {
       throw new Error("Meal type is invalid.");
     }
     const user = await currentUser();
+    const itemPayload = {
+      user_id: user.id,
+      log_date: localDateString(),
+      meal_type: MEAL_ITEM_TYPES.includes(mealType.trim()) ? mealType.trim() : "Meal",
+      food_id: null,
+      custom_name: title.trim(),
+      quantity_g: Number(meal.quantity_g) > 0 ? Number(meal.quantity_g) : 100,
+      kcal: nutrition[0],
+      protein_g: nutrition[1],
+      carbs_g: nutrition[2],
+      fat_g: nutrition[3],
+      fibre_g: nutrition[4],
+      source: meal.source || "estimate"
+    };
+    const { data, error } = await supabase.from("meal_log_items").insert(itemPayload).select().single();
+    if (!error) {
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("rc-trainer:meal-logged"));
+      }
+      return {
+        ...meal,
+        id: data.id,
+        name: data.custom_name,
+        mealType: data.meal_type,
+        source: "database",
+        loggedOn: data.log_date,
+        loggedAt: new Date(data.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+      };
+    }
+    if (!isMissingTableError(error)) throw error;
     const payload = {
       user_id: user.id,
       title: title.trim(),
@@ -269,18 +310,18 @@ export const api = {
       fiber: nutrition[4],
       meal_type: mealType.trim()
     };
-    const { data, error } = await supabase.from("meal_logs").insert(payload).select().single();
-    if (error) throw error;
+    const legacy = await supabase.from("meal_logs").insert(payload).select().single();
+    if (legacy.error) throw legacy.error;
     return {
       ...meal,
-      id: data.id,
-      name: data.title,
-      mealType: data.meal_type,
-      loggedOn: localDateString(new Date(data.logged_at)),
-      loggedAt: new Date(data.logged_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+      id: legacy.data.id,
+      name: legacy.data.title,
+      mealType: legacy.data.meal_type,
+      source: "legacy",
+      loggedOn: localDateString(new Date(legacy.data.logged_at)),
+      loggedAt: new Date(legacy.data.logged_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
     };
   },
-
 
   // --- Phase 1: food database, structured meal items, daily targets ---
 
@@ -424,19 +465,38 @@ export const api = {
     const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).toISOString();
     const today = localDateString(now);
     const firstDayString = localDateString(firstDay);
-    const [mealResult, stepHistoryResult, weightResult, firstWeightResult] = await Promise.all([
+    const [mealResult, mealItemResult, stepHistoryResult, weightResult, firstWeightResult] = await Promise.all([
       supabase.from("meal_logs").select("*").eq("user_id", user.id).gte("logged_at", start).lt("logged_at", tomorrow).order("logged_at", { ascending: false }).limit(1000),
+      // Phase 2a dual-read: structured items (database search, typed log,
+      // suggestions, routed estimates) merge with legacy meal_logs. New
+      // writes go to exactly one table, so merging cannot double-count.
+      supabase.from("meal_log_items").select("*, foods(name)").eq("user_id", user.id).gte("log_date", firstDayString).lte("log_date", today).order("created_at", { ascending: false }).limit(1000),
       supabase.from("step_logs").select("*").eq("user_id", user.id).gte("log_date", firstDayString).lte("log_date", today).order("log_date", { ascending: true }).limit(30),
       supabase.from("weight_logs").select("weight_kg,logged_on,logged_at").eq("user_id", user.id).order("logged_on", { ascending: false }).limit(30),
       supabase.from("weight_logs").select("weight_kg").eq("user_id", user.id).order("logged_on", { ascending: true }).limit(1).maybeSingle()
     ]);
     for (const result of [mealResult, stepHistoryResult, weightResult, firstWeightResult]) if (result.error) throw result.error;
-    const mealHistory = (mealResult.data || []).map(row => ({
+    if (mealItemResult.error && !isMissingTableError(mealItemResult.error)) throw mealItemResult.error;
+    const legacyMealHistory = (mealResult.data || []).map(row => ({
       id: row.id, name: row.title, mealType: row.meal_type, calories: Number(row.calories || 0),
       protein: Number(row.protein || 0), carbs: Number(row.carbs || 0), fats: Number(row.fats || 0),
+      fiber: Number(row.fiber || 0), source: "legacy",
       loggedOn: localDateString(new Date(row.logged_at)),
-      loggedAt: new Date(row.logged_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+      loggedAt: new Date(row.logged_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      sortAt: row.logged_at
     }));
+    const itemMealHistory = (mealItemResult.data || []).map(row => ({
+      id: row.id, name: row.custom_name || row.foods?.name || "Food", mealType: row.meal_type,
+      calories: Number(row.kcal || 0), protein: Number(row.protein_g || 0),
+      carbs: Number(row.carbs_g || 0), fats: Number(row.fat_g || 0), fiber: Number(row.fibre_g || 0),
+      source: "database",
+      loggedOn: row.log_date,
+      loggedAt: new Date(row.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      sortAt: row.created_at
+    }));
+    const mealHistory = [...legacyMealHistory, ...itemMealHistory]
+      .sort((a, b) => String(b.sortAt).localeCompare(String(a.sortAt)))
+      .map(({ sortAt, ...meal }) => meal);
     const meals = mealHistory.filter(meal => meal.loggedOn === today);
     const stepHistory = (stepHistoryResult.data || []).map(row => ({
       loggedOn: row.log_date,
