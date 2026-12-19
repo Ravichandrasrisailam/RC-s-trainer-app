@@ -390,3 +390,25 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   line-height: 1.5;
 }
 
+
+/* Phase 1 food-database logging panel */
+.food-log-panel{margin-bottom:15px}
+.food-log-note{font-size:11px;line-height:1.5;margin:12px 0 0}
+.food-log-search{display:grid;grid-template-columns:minmax(0,1fr) 130px 150px auto;gap:10px;align-items:end}
+.food-log-field{display:grid;gap:7px;font-size:10px}
+.food-log-field .muted{font-size:9px;letter-spacing:.14em}
+.food-log-input-wrap{display:flex;align-items:center;gap:8px;background:#101511;border:1px solid #354035;border-radius:9px;padding:0 12px;color:var(--muted)}
+.food-log-input-wrap input{border:0;background:transparent;padding:11px 0}
+.food-log-input-wrap:focus-within{border-color:#9bc65a}
+.food-log-results{display:grid;gap:6px;margin-top:10px}
+.food-log-result{border:1px solid var(--line);background:#141a15;color:#dbe5d7;border-radius:10px;padding:10px 12px;text-align:left}
+.food-log-result:hover{border-color:var(--lime)}
+.food-log-result strong{display:block;font-size:12px}
+.food-log-result small{display:block;font-size:10px;margin-top:3px}
+.food-targets{display:grid;gap:4px;margin:18px 0 6px}
+.food-target-row .macro-row{margin:10px 0 7px}
+@media(max-width:680px){
+  .food-log-search{grid-template-columns:1fr 1fr}
+  .food-log-search .food-log-field:first-child{grid-column:1/-1}
+  .food-log-search .primary{grid-column:1/-1;width:100%}
+}

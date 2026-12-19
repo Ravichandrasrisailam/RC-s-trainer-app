@@ -1,7 +1,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(19);
+select extensions.plan(27);
 
 insert into auth.users (
   id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -85,6 +85,15 @@ values
   ('60000000-0000-4000-8000-000000000001', '{}'::jsonb, '{"label":"RLS meals A","meals":[]}'),
   ('60000000-0000-4000-8000-000000000002', '{}'::jsonb, '{"label":"RLS meals B","meals":[]}');
 
+insert into public.meal_log_items (user_id, log_date, meal_type, custom_name, quantity_g, kcal, protein_g)
+values
+  ('60000000-0000-4000-8000-000000000001', current_date, 'Breakfast', 'RLS test item A', 100, 150, 5),
+  ('60000000-0000-4000-8000-000000000002', current_date, 'Breakfast', 'RLS test item B', 100, 200, 8);
+insert into public.daily_targets (user_id, effective_date, kcal, protein_g, carbs_g, fat_g, fibre_g)
+values
+  ('60000000-0000-4000-8000-000000000001', current_date, 2000, 140, 220, 65, 28),
+  ('60000000-0000-4000-8000-000000000002', current_date, 2400, 160, 270, 75, 34);
+
 select extensions.has_column('public', 'profiles', 'target_weight_kg', 'profiles schema supports optional target weight');
 select extensions.has_column('public', 'profiles', 'has_onboarded', 'profiles distinguish incomplete onboarding from a saved baseline');
 select extensions.has_column('public', 'meal_logs', 'logged_at', 'meal logs have a persisted timestamp');
@@ -110,6 +119,52 @@ select extensions.throws_ok(
   null,
   'a signed-in user cannot insert a meal for another account'
 );
+
+-- Phase 1: foods catalogue, structured meal items, daily targets.
+select extensions.cmp_ok(
+  (select count(*)::integer from public.foods), '>=', 90,
+  'seeded food catalogue is readable by signed-in users'
+);
+select extensions.is((select count(*)::integer from public.meal_log_items), 1, 'meal items are scoped to the signed-in user');
+select extensions.is((select count(*)::integer from public.daily_targets), 1, 'daily targets are scoped to the signed-in user');
+select extensions.throws_ok(
+  $$insert into public.meal_log_items (user_id, log_date, meal_type, custom_name, quantity_g)
+    values ('60000000-0000-4000-8000-000000000002', current_date, 'Lunch', 'Cross-account item', 100)$$,
+  '42501',
+  null,
+  'a signed-in user cannot insert a meal item for another account'
+);
+select extensions.throws_ok(
+  $$insert into public.daily_targets (user_id, effective_date, kcal, protein_g, carbs_g, fat_g, fibre_g)
+    values ('60000000-0000-4000-8000-000000000002', current_date + 1, 2000, 140, 220, 65, 28)$$,
+  '42501',
+  null,
+  'a signed-in user cannot insert daily targets for another account'
+);
+select extensions.throws_ok(
+  $$insert into public.foods (name, kcal_per_100g) values ('Client-added food', 100)$$,
+  '42501',
+  null,
+  'signed-in users cannot write to the shared food catalogue'
+);
+with deleted as (
+  delete from public.meal_log_items
+  where user_id = '60000000-0000-4000-8000-000000000002'
+  returning id
+)
+select extensions.is(
+  (select count(*)::integer from deleted), 0,
+  'a signed-in user cannot delete another account''s meal items'
+);
+
+set local role anon;
+select extensions.throws_ok(
+  $$select count(*) from public.foods$$,
+  '42501',
+  null,
+  'anonymous users cannot read the food catalogue'
+);
+set local role authenticated;
 
 select * from extensions.finish();
 rollback;
