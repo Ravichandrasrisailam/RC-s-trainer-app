@@ -826,6 +826,7 @@ export default function App() {
     ),
     nutrition: (
       <MealsPage
+        profile={profile}
         meals={displayedMeals}
         activityError={activityError}
         onRetryActivity={reloadUserHistory}

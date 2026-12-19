@@ -1,7 +1,9 @@
 import { Apple, Clock, Plus, Utensils } from "lucide-react";
 import { PageIntro, ProgressBar } from "../components/ui";
+import FoodLogPanel from "../components/FoodLogPanel";
 
 export default function MealsPage({
+  profile,
   meals,
   totals,
   proteinTarget,
@@ -50,6 +52,8 @@ export default function MealsPage({
     >
       <div className="goal-chip"><Utensils size={15} /> Daily Meal Schedule</div>
     </PageIntro>
+
+    {!isReadOnly && <FoodLogPanel profile={profile} />}
 
     <section className="panel">
       <div className="panel-heading">

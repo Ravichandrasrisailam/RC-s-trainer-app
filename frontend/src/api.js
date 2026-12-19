@@ -3,6 +3,7 @@ import { signupSessionError } from "./lib/auth";
 import { buildWeightLogUpsert, localDateString, stepsFromRow } from "./lib/activity";
 import { isFitnessProfile, isMealPlan, isStepCount, isWeightKg, isWorkoutPlan, isWorkoutSet } from "./lib/validation";
 import { generateDailyMealPlan, generateJeffNippardWorkoutPlan, generateScientificWorkoutPlan, generateSouthIndianMealPlan } from "./lib/planGenerator";
+import { searchFoods } from "./lib/nutrition";
 
 async function invokeAI(body) {
   const { data, error } = await supabase.functions.invoke("generate-plan", { body });
@@ -53,6 +54,10 @@ function profileFromRow(row, user) {
     injuriesOrConditions: row?.injuries_or_conditions || user?.user_metadata?.injuries_or_conditions || "",
     prescriptionNotes: row?.prescription_notes || user?.user_metadata?.prescription_notes || "",
     prescriptionUrl: row?.prescription_url || user?.user_metadata?.prescription_url || "",
+    // Not profile columns yet; read from auth metadata when present so the
+    // targets engine can use real age/sex instead of flagged assumptions.
+    dob: row?.dob || row?.date_of_birth || user?.user_metadata?.dob || "",
+    sex: row?.sex || row?.gender || user?.user_metadata?.sex || user?.user_metadata?.gender || "",
     hasOnboarded: false
   };
   profile.hasOnboarded = Boolean(row?.has_onboarded && isFitnessProfile(profile));
@@ -73,6 +78,54 @@ async function getAllUserRows(table, userId, orderColumn) {
     rows.push(...(data || []));
     if (!data || data.length < pageSize) return rows;
   }
+}
+
+// Phase 1 tables (foods / meal_log_items / daily_targets) arrive via a
+// migration that may not have been applied to the live database yet. Until
+// it is, these helpers report `unavailable: true` instead of throwing, so
+// existing screens keep working and the food panel can explain itself.
+function isMissingTableError(error) {
+  if (!error) return false;
+  const message = String(error.message || "").toLowerCase();
+  return error.code === "42P01"
+    || error.code === "PGRST205"
+    || message.includes("schema cache")
+    || (message.includes("relation") && message.includes("does not exist"));
+}
+
+const MEAL_ITEM_TYPES = ["Breakfast", "Lunch", "Dinner", "Snack", "Pre-workout", "Post-workout", "Meal"];
+
+function foodFromRow(row) {
+  return {
+    ...row,
+    aliases: row.aliases || [],
+    diet_flags: row.diet_flags || [],
+    allergen_tags: row.allergen_tags || [],
+    kcal_per_100g: Number(row.kcal_per_100g || 0),
+    protein_g_per_100g: Number(row.protein_g_per_100g || 0),
+    carbs_g_per_100g: Number(row.carbs_g_per_100g || 0),
+    fat_g_per_100g: Number(row.fat_g_per_100g || 0),
+    fibre_g_per_100g: Number(row.fibre_g_per_100g || 0),
+    portion_grams: row.portion_grams == null ? null : Number(row.portion_grams)
+  };
+}
+
+function mealItemFromRow(row) {
+  return {
+    id: row.id,
+    logDate: row.log_date,
+    mealType: row.meal_type,
+    foodId: row.food_id,
+    name: row.custom_name || row.foods?.name || "Food",
+    quantity_g: Number(row.quantity_g || 0),
+    kcal: Number(row.kcal || 0),
+    protein_g: Number(row.protein_g || 0),
+    carbs_g: Number(row.carbs_g || 0),
+    fat_g: Number(row.fat_g || 0),
+    fibre_g: Number(row.fibre_g || 0),
+    source: row.source || "manual",
+    createdAt: row.created_at
+  };
 }
 
 export const api = {
@@ -228,6 +281,140 @@ export const api = {
     };
   },
 
+
+  // --- Phase 1: food database, structured meal items, daily targets ---
+
+  listFoods: async (search = "") => {
+    const { data, error } = await supabase.from("foods")
+      .select("*")
+      .order("name", { ascending: true })
+      .limit(500);
+    if (error) {
+      if (isMissingTableError(error)) return { foods: [], unavailable: true };
+      throw error;
+    }
+    const foods = (data || []).map(foodFromRow);
+    return { foods: search ? searchFoods(foods, search) : foods, unavailable: false };
+  },
+
+  getTodayMealItems: async (date = localDateString()) => {
+    const user = await currentUser();
+    const { data, error } = await supabase.from("meal_log_items")
+      .select("*, foods(name)")
+      .eq("user_id", user.id)
+      .eq("log_date", date)
+      .order("created_at", { ascending: true })
+      .limit(200);
+    if (error) {
+      if (isMissingTableError(error)) return { items: [], unavailable: true };
+      throw error;
+    }
+    return { items: (data || []).map(mealItemFromRow), unavailable: false };
+  },
+
+  logMealItem: async (item) => {
+    const quantity = Number(item?.quantity_g);
+    const macros = ["kcal", "protein_g", "carbs_g", "fat_g", "fibre_g"].map(key => Number(item?.[key] || 0));
+    const mealType = MEAL_ITEM_TYPES.includes(item?.mealType) ? item.mealType : "Meal";
+    const customName = typeof item?.customName === "string" && item.customName.trim()
+      ? item.customName.trim().slice(0, 180)
+      : null;
+    if (!Number.isFinite(quantity) || quantity <= 0 || quantity > 5000
+      || macros.some(value => !Number.isFinite(value) || value < 0)
+      || (!item?.foodId && !customName)) {
+      throw new Error("Food, portion and nutrition values are invalid.");
+    }
+    const user = await currentUser();
+    const payload = {
+      user_id: user.id,
+      log_date: item.logDate || localDateString(),
+      meal_type: mealType,
+      food_id: item.foodId || null,
+      custom_name: customName,
+      quantity_g: quantity,
+      kcal: macros[0],
+      protein_g: macros[1],
+      carbs_g: macros[2],
+      fat_g: macros[3],
+      fibre_g: macros[4],
+      source: item.source || "manual"
+    };
+    const { data, error } = await supabase.from("meal_log_items")
+      .insert(payload)
+      .select("*, foods(name)")
+      .single();
+    if (error) {
+      if (isMissingTableError(error)) return { item: null, unavailable: true };
+      throw error;
+    }
+    return { item: mealItemFromRow(data), unavailable: false };
+  },
+
+  deleteMealItem: async (id) => {
+    const user = await currentUser();
+    const { data, error } = await supabase.from("meal_log_items")
+      .delete()
+      .eq("id", id)
+      .eq("user_id", user.id)
+      .select("id");
+    if (error) {
+      if (isMissingTableError(error)) return { deleted: false, unavailable: true };
+      throw error;
+    }
+    return { deleted: (data || []).length > 0, unavailable: false };
+  },
+
+  saveDailyTargets: async (targets, date = localDateString()) => {
+    if (!targets || !Number.isFinite(Number(targets.kcal)) || Number(targets.kcal) <= 0) {
+      throw new Error("Daily targets are invalid.");
+    }
+    const user = await currentUser();
+    // Insert-only table (no update policy): ignoreDuplicates keeps the first
+    // targets saved for a date instead of erroring on the unique constraint.
+    const { error } = await supabase.from("daily_targets").upsert({
+      user_id: user.id,
+      effective_date: date,
+      kcal: Math.round(Number(targets.kcal)),
+      protein_g: Number(targets.protein_g || 0),
+      carbs_g: Number(targets.carbs_g || 0),
+      fat_g: Number(targets.fat_g || 0),
+      fibre_g: Number(targets.fibre_g || 0),
+      basis: targets.basis || {}
+    }, { onConflict: "user_id,effective_date", ignoreDuplicates: true });
+    if (error) {
+      if (isMissingTableError(error)) return { saved: false, unavailable: true };
+      throw error;
+    }
+    return { saved: true, unavailable: false };
+  },
+
+  getDailyTargets: async (date = localDateString()) => {
+    const user = await currentUser();
+    const { data, error } = await supabase.from("daily_targets")
+      .select("*")
+      .eq("user_id", user.id)
+      .lte("effective_date", date)
+      .order("effective_date", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) {
+      if (isMissingTableError(error)) return { targets: null, unavailable: true };
+      throw error;
+    }
+    if (!data) return { targets: null, unavailable: false };
+    return {
+      targets: {
+        kcal: Number(data.kcal),
+        protein_g: Number(data.protein_g),
+        carbs_g: Number(data.carbs_g),
+        fat_g: Number(data.fat_g),
+        fibre_g: Number(data.fibre_g),
+        basis: data.basis || {},
+        effectiveDate: data.effective_date
+      },
+      unavailable: false
+    };
+  },
 
   getActivityData: async () => {
     const user = await currentUser();
