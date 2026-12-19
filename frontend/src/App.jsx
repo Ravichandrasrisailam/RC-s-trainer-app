@@ -3,6 +3,8 @@ import { Activity, Apple, BarChart3, ChevronDown, Clock, Dumbbell, Eye, EyeOff, 
 import { api } from "./api";
 import { emptyProfile } from "./data";
 import { authErrorMessage } from "./lib/auth";
+import { googleAuthEnabled, oauthReturnError } from "./lib/frontDoor";
+import LandingPage from "./components/LandingPage";
 import { calculateRecommendedTargets, localDateString } from "./lib/activity";
 import { isStepCount, isWeightKg } from "./lib/validation";
 import { supabase } from "./supabaseClient";
@@ -12,13 +14,36 @@ const TrainingPage = lazy(() => import("./pages/TrainingPage"));
 const ProgressPage = lazy(() => import("./pages/ProgressPage"));
 const ProfilePage = lazy(() => import("./pages/ProfilePage"));
 
-function AuthScreen({ initialError = "" }) {
-  const [mode, setMode] = useState("register");
+const GOOGLE_AUTH_ENABLED = googleAuthEnabled(import.meta.env.VITE_ENABLE_GOOGLE_AUTH);
+
+function AuthScreen({ initialError = "", initialMode = "register", onBack = null }) {
+  const [mode, setMode] = useState(initialMode);
   const [form, setForm] = useState({ firstName: "", lastName: "", dob: "", email: "", password: "" });
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+
+  // Returning via browser Back (bfcache restore) must never leave the form
+  // stuck disabled on "Please wait…".
+  useEffect(() => {
+    const reset = () => setBusy(false);
+    window.addEventListener("pageshow", reset);
+    return () => window.removeEventListener("pageshow", reset);
+  }, []);
+
+  async function continueWithGoogle() {
+    setError("");
+    setNotice("");
+    setBusy(true);
+    try {
+      await api.loginWithGoogle();
+      // Browser is redirecting to Google; keep busy until it leaves.
+    } catch (err) {
+      setError(authErrorMessage(err, "sign in with Google"));
+      setBusy(false);
+    }
+  }
 
   async function submit(e) {
     e.preventDefault();
@@ -48,7 +73,15 @@ function AuthScreen({ initialError = "" }) {
       <div className="eyebrow">YOUR TRAINING. YOUR PROGRESS.</div>
       <h1>{mode === "register" ? "Build your stronger self." : mode === "reset" ? "Reset your password." : "Welcome back."}</h1>
       <p className="muted">A clearer plan for every workout and every meal.</p>
-      {initialError && <p className="error">{initialError}</p>}
+      {initialError && <p className="error" role="alert">{initialError}</p>}
+      {onBack && <button className="text-button" type="button" onClick={onBack}>← Back to intro</button>}
+      {GOOGLE_AUTH_ENABLED && mode !== "reset" && <>
+        <button type="button" className="secondary full google-button" disabled={busy} onClick={continueWithGoogle}>
+          <span className="google-g" aria-hidden="true">G</span>
+          {busy ? "Please wait…" : "Continue with Google"}
+        </button>
+        <div className="auth-divider" aria-hidden="true"><span>or with email</span></div>
+      </>}
       {mode === "reset"
         ? <button className="text-button" type="button" onClick={() => { setMode("login"); setError(""); setNotice(""); }}>Back to sign in</button>
         : <div className="auth-switch">
@@ -109,6 +142,12 @@ function PasswordRecoveryScreen({ onComplete }) {
   const [showConfirmation, setShowConfirmation] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const reset = () => setBusy(false);
+    window.addEventListener("pageshow", reset);
+    return () => window.removeEventListener("pageshow", reset);
+  }, []);
 
   async function submit(event) {
     event.preventDefault();
@@ -373,6 +412,16 @@ export default function App() {
   const [authenticated, setAuthenticated] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [authError, setAuthError] = useState("");
+  // Signed-out front door: landing slides first, auth on demand. An OAuth
+  // error return goes straight to the auth screen with a friendly message.
+  const [frontDoor, setFrontDoor] = useState(() => {
+    const oauthError = oauthReturnError(window.location.search, window.location.hash);
+    if (oauthError) {
+      window.history.replaceState(null, "", window.location.pathname);
+      return { view: "auth", mode: "login", error: oauthError };
+    }
+    return { view: "landing", mode: "register", error: "" };
+  });
   const [passwordRecovery, setPasswordRecovery] = useState(false);
   const [onboarded, setOnboarded] = useState(false);
   const [profileLoading, setProfileLoading] = useState(true);
@@ -767,7 +816,20 @@ export default function App() {
     return <PasswordRecoveryScreen onComplete={() => { setPasswordRecovery(false); setToast("Password updated."); }} />;
   }
 
-  if (!authenticated) return <AuthScreen initialError={authError} />;
+  if (!authenticated) {
+    if (frontDoor.view === "landing") {
+      return <LandingPage
+        onSignIn={() => setFrontDoor({ view: "auth", mode: "login", error: "" })}
+        onCreateAccount={() => setFrontDoor({ view: "auth", mode: "register", error: "" })}
+      />;
+    }
+    return <AuthScreen
+      key={frontDoor.mode}
+      initialError={frontDoor.error || authError}
+      initialMode={frontDoor.mode}
+      onBack={() => setFrontDoor({ view: "landing", mode: "register", error: "" })}
+    />;
+  }
 
   if (profileLoading) {
     return <main className="auth-shell">
