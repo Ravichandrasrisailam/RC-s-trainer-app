@@ -112,6 +112,10 @@ Deno.serve(async (req: Request) => {
     - Compound mechanical tension with 1-2 RIR followed by hypertrophy isolation.
     - If injury reported, choose joint-friendly biomechanically sound variations.
     Return ONLY JSON with keys label and days. days must have EXACTLY ${days} objects. Each day object has name, focus, and exercises. Include 4-6 exercises per day, balanced recovery across the week, beginner-to-intermediate progression. Each exercise must have name, muscle, equipment, sets (integer 2-4), and repRange (short string). Do not add extra root keys.`;
+  }
+  - Compound mechanical tension with 1 - 2 RIR followed by hypertrophy isolation.
+    - If injury reported, choose joint - friendly biomechanically sound variations.
+    Return ONLY JSON with keys label and days.days must have EXACTLY ${ days } objects.Each day object has name, focus, and exercises.Include 4 - 6 exercises per day, balanced recovery across the week, beginner - to - intermediate progression.Each exercise must have name, muscle, equipment, sets(integer 2 - 4), and repRange(short string).Do not add extra root keys.`;
   } else {
     return respond({ error: "Unsupported AI task." }, 400);
   }
