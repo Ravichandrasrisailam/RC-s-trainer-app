@@ -16,7 +16,7 @@ const ProfilePage = lazy(() => import("./pages/ProfilePage"));
 
 const GOOGLE_AUTH_ENABLED = googleAuthEnabled(import.meta.env.VITE_ENABLE_GOOGLE_AUTH);
 
-function AuthScreen({ initialError = "", initialMode = "register", onBack = null }) {
+function AuthScreen({ initialError = "", initialMode = "register", onBack = null, embedded = false }) {
   const [mode, setMode] = useState(initialMode);
   const [form, setForm] = useState({ firstName: "", lastName: "", dob: "", email: "", password: "" });
   const [showPassword, setShowPassword] = useState(false);
@@ -67,9 +67,7 @@ function AuthScreen({ initialError = "", initialMode = "register", onBack = null
     }
   }
 
-  return <main className="auth-shell">
-    <div className="auth-brand"><span className="brand-mark">RC</span><span>RC TRAINER</span></div>
-    <section className="auth-card">
+  const card = <section className="auth-card">
       <div className="eyebrow">YOUR TRAINING. YOUR PROGRESS.</div>
       <h1>{mode === "register" ? "Build your stronger self." : mode === "reset" ? "Reset your password." : "Welcome back."}</h1>
       <p className="muted">A clearer plan for every workout and every meal.</p>
@@ -131,7 +129,11 @@ function AuthScreen({ initialError = "", initialMode = "register", onBack = null
       </form>
       {mode === "login" && <button className="text-button" type="button" onClick={() => { setMode("reset"); setError(""); setNotice(""); }}>Forgot password?</button>}
       <p className="auth-legal">By continuing, you agree to use RC Trainer as a fitness tracking tool, not as a substitute for professional medical advice.</p>
-    </section>
+    </section>;
+  if (embedded) return card;
+  return <main className="auth-shell">
+    <div className="auth-brand"><span className="brand-mark">RC</span><span>RC TRAINER</span></div>
+    {card}
   </main>;
 }
 
@@ -418,9 +420,9 @@ export default function App() {
     const oauthError = oauthReturnError(window.location.search, window.location.hash);
     if (oauthError) {
       window.history.replaceState(null, "", window.location.pathname);
-      return { view: "auth", mode: "login", error: oauthError };
+      return { view: "landing", slide: 3, mode: "login", error: oauthError };
     }
-    return { view: "landing", mode: "register", error: "" };
+    return { view: "landing", slide: 0, mode: "register", error: "" };
   });
   const [passwordRecovery, setPasswordRecovery] = useState(false);
   const [onboarded, setOnboarded] = useState(false);
@@ -817,17 +819,15 @@ export default function App() {
   }
 
   if (!authenticated) {
-    if (frontDoor.view === "landing") {
-      return <LandingPage
-        onSignIn={() => setFrontDoor({ view: "auth", mode: "login", error: "" })}
-        onCreateAccount={() => setFrontDoor({ view: "auth", mode: "register", error: "" })}
-      />;
-    }
-    return <AuthScreen
-      key={frontDoor.mode}
-      initialError={frontDoor.error || authError}
-      initialMode={frontDoor.mode}
-      onBack={() => setFrontDoor({ view: "landing", mode: "register", error: "" })}
+    return <LandingPage
+      initialSlide={frontDoor.slide}
+      initialAuthMode={frontDoor.mode}
+      renderAuth={(mode) => <AuthScreen
+        key={mode}
+        embedded
+        initialError={frontDoor.error || authError}
+        initialMode={mode}
+      />}
     />;
   }
 

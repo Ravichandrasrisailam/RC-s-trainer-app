@@ -439,3 +439,5 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 .landing-body{color:#dde6d8;text-shadow:0 1px 8px rgba(0,0,0,.6)}
 .landing-slide h1{text-shadow:0 2px 14px rgba(0,0,0,.65)}
 .landing-points li{text-shadow:0 1px 8px rgba(0,0,0,.6)}
+.landing-auth{justify-content:center;overflow-y:auto;padding-top:18px;padding-bottom:18px}
+.landing-auth .auth-card{width:100%;margin:0 auto}

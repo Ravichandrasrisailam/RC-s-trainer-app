@@ -17,7 +17,6 @@ test("landing has exactly four slides with copy and points", () => {
     assert.ok(slide.title.length > 0);
     assert.ok(slide.body.length > 0);
     assert.ok(slide.points.length >= 2);
-    assert.match(slide.image, /^\/landing\/slide-\d-[a-z]+\.webp$/);
     assert.ok(slide.imageAlt.length > 10);
   }
 });

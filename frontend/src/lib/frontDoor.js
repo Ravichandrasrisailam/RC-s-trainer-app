@@ -5,7 +5,6 @@
 export const LANDING_SLIDES = [
   {
     id: "science",
-    image: "/landing/slide-1-training.webp",
     imageAlt: "Athlete deadlifting a loaded barbell in a dark gym",
     eyebrow: "SCIENCE-BASED TRAINING",
     title: "Train with a reason, not a guess.",
@@ -14,7 +13,6 @@ export const LANDING_SLIDES = [
   },
   {
     id: "nutrition",
-    image: "/landing/slide-2-nutrition.webp",
     imageAlt: "High-protein Indian meal bowl with chicken, rice, dal, eggs and vegetables",
     eyebrow: "NUTRITION THAT ADDS UP",
     title: "Know your macros. Hit your targets.",
@@ -23,7 +21,6 @@ export const LANDING_SLIDES = [
   },
   {
     id: "adaptive",
-    image: "/landing/slide-3-adaptive.webp",
     imageAlt: "Athlete doing dumbbell rows beside a phone showing the workout plan",
     eyebrow: "PLANS THAT ADAPT TO YOU",
     title: "Ate something different? The plan adjusts.",
@@ -32,7 +29,6 @@ export const LANDING_SLIDES = [
   },
   {
     id: "progress",
-    image: "/landing/slide-4-progress.webp",
     imageAlt: "Athlete tying shoelaces on steps at sunrise",
     eyebrow: "PROGRESS YOU CAN SEE",
     title: "Small wins, stacked daily.",
