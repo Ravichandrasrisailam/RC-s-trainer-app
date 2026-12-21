@@ -1,4 +1,5 @@
-// Front-door (signed-out) logic: landing slides, Google-auth gating and
+// Front-door (signed-out) logic: image+context landing slides with the
+// sign-in form on the last slide, Google-auth gating and
 // friendly OAuth error handling. Pure functions so they can be unit tested
 // without a browser.
 
