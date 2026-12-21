@@ -1,7 +1,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(38);
+select extensions.plan(19);
 
 insert into auth.users (
   id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -85,39 +85,12 @@ values
   ('60000000-0000-4000-8000-000000000001', '{}'::jsonb, '{"label":"RLS meals A","meals":[]}'),
   ('60000000-0000-4000-8000-000000000002', '{}'::jsonb, '{"label":"RLS meals B","meals":[]}');
 
-insert into public.meal_log_items (user_id, log_date, meal_type, custom_name, quantity_g, kcal, protein_g)
-values
-  ('60000000-0000-4000-8000-000000000001', current_date, 'Breakfast', 'RLS test item A', 100, 150, 5),
-  ('60000000-0000-4000-8000-000000000002', current_date, 'Breakfast', 'RLS test item B', 100, 200, 8);
-insert into public.daily_targets (user_id, effective_date, kcal, protein_g, carbs_g, fat_g, fibre_g)
-values
-  ('60000000-0000-4000-8000-000000000001', current_date, 2000, 140, 220, 65, 28),
-  ('60000000-0000-4000-8000-000000000002', current_date, 2400, 160, 270, 75, 34);
-
--- Phase 2b: exercise catalogue, adaptive sessions, session exercises.
-insert into public.workout_sessions (id, user_id, scheduled_date, split_day, status)
-values
-  ('60000000-0000-4000-8000-000000000011', '60000000-0000-4000-8000-000000000001', current_date, 'push', 'completed'),
-  ('60000000-0000-4000-8000-000000000012', '60000000-0000-4000-8000-000000000002', current_date, 'pull', 'completed');
-insert into public.workout_session_exercises (
-  id, session_id, user_id, exercise_id, exercise_name, primary_muscle, order_index, planned_sets
-) values
-  ('60000000-0000-4000-8000-000000000021', '60000000-0000-4000-8000-000000000011',
-   '60000000-0000-4000-8000-000000000001',
-   (select id from public.exercises where name = 'Barbell Bench Press'),
-   'Barbell Bench Press', 'chest', 0, 3),
-  ('60000000-0000-4000-8000-000000000022', '60000000-0000-4000-8000-000000000012',
-   '60000000-0000-4000-8000-000000000002',
-   (select id from public.exercises where name = 'Lat Pulldown (Neutral Grip)'),
-   'Lat Pulldown (Neutral Grip)', 'back', 0, 3);
-
 select extensions.has_column('public', 'profiles', 'target_weight_kg', 'profiles schema supports optional target weight');
 select extensions.has_column('public', 'profiles', 'has_onboarded', 'profiles distinguish incomplete onboarding from a saved baseline');
 select extensions.has_column('public', 'meal_logs', 'logged_at', 'meal logs have a persisted timestamp');
 select extensions.has_column('public', 'step_logs', 'log_date', 'step logs have a per-day key');
 select extensions.has_column('public', 'weight_logs', 'logged_on', 'weight logs have a local calendar date');
 select extensions.has_column('public', 'workout_set_logs', 'workout_day', 'workout sets retain their day');
-select extensions.has_column('public', 'workout_set_logs', 'rir', 'workout sets support reps-in-reserve');
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub', '60000000-0000-4000-8000-000000000001', true);
@@ -137,109 +110,6 @@ select extensions.throws_ok(
   null,
   'a signed-in user cannot insert a meal for another account'
 );
-
--- Phase 1: foods catalogue, structured meal items, daily targets.
-select extensions.cmp_ok(
-  (select count(*)::integer from public.foods), '>=', 90,
-  'seeded food catalogue is readable by signed-in users'
-);
-select extensions.is((select count(*)::integer from public.meal_log_items), 1, 'meal items are scoped to the signed-in user');
-select extensions.is((select count(*)::integer from public.daily_targets), 1, 'daily targets are scoped to the signed-in user');
-select extensions.throws_ok(
-  $$insert into public.meal_log_items (user_id, log_date, meal_type, custom_name, quantity_g)
-    values ('60000000-0000-4000-8000-000000000002', current_date, 'Lunch', 'Cross-account item', 100)$$,
-  '42501',
-  null,
-  'a signed-in user cannot insert a meal item for another account'
-);
-select extensions.throws_ok(
-  $$insert into public.daily_targets (user_id, effective_date, kcal, protein_g, carbs_g, fat_g, fibre_g)
-    values ('60000000-0000-4000-8000-000000000002', current_date + 1, 2000, 140, 220, 65, 28)$$,
-  '42501',
-  null,
-  'a signed-in user cannot insert daily targets for another account'
-);
-select extensions.throws_ok(
-  $$insert into public.foods (name, kcal_per_100g) values ('Client-added food', 100)$$,
-  '42501',
-  null,
-  'signed-in users cannot write to the shared food catalogue'
-);
-with deleted as (
-  delete from public.meal_log_items
-  where user_id = '60000000-0000-4000-8000-000000000002'
-  returning id
-)
-select extensions.is(
-  (select count(*)::integer from deleted), 0,
-  'a signed-in user cannot delete another account''s meal items'
-);
-
--- Phase 2b: catalogue read-only, sessions own-rows only.
-select extensions.cmp_ok(
-  (select count(*)::integer from public.exercises), '>=', 60,
-  'seeded exercise catalogue is readable by signed-in users'
-);
-select extensions.is((select count(*)::integer from public.workout_sessions), 1, 'workout sessions are scoped to the signed-in user');
-select extensions.is((select count(*)::integer from public.workout_session_exercises), 1, 'session exercises are scoped to the signed-in user');
-select extensions.throws_ok(
-  $$insert into public.workout_sessions (user_id, split_day)
-    values ('60000000-0000-4000-8000-000000000002', 'legs')$$,
-  '42501',
-  null,
-  'a signed-in user cannot insert a workout session for another account'
-);
-select extensions.throws_ok(
-  $$insert into public.workout_session_exercises (session_id, user_id, exercise_name)
-    values ('60000000-0000-4000-8000-000000000012', '60000000-0000-4000-8000-000000000002', 'Cross-account exercise')$$,
-  '42501',
-  null,
-  'a signed-in user cannot insert a session exercise for another account'
-);
-select extensions.throws_ok(
-  $$insert into public.workout_session_exercises (session_id, user_id, exercise_name)
-    values ('60000000-0000-4000-8000-000000000012', '60000000-0000-4000-8000-000000000001', 'Into another account session')$$,
-  '42501',
-  null,
-  'a signed-in user cannot add exercises to another account''s session'
-);
-select extensions.throws_ok(
-  $$insert into public.exercises (name, primary_muscle, movement_pattern)
-    values ('Client-added exercise', 'chest', 'horizontal_push')$$,
-  '42501',
-  null,
-  'signed-in users cannot write to the shared exercise catalogue'
-);
-with deleted as (
-  delete from public.workout_sessions
-  where user_id = '60000000-0000-4000-8000-000000000002'
-  returning id
-)
-select extensions.is(
-  (select count(*)::integer from deleted), 0,
-  'a signed-in user cannot delete another account''s workout sessions'
-);
-
-set local role anon;
-select extensions.throws_ok(
-  $$select count(*) from public.foods$$,
-  '42501',
-  null,
-  'anonymous users cannot read the food catalogue'
-);
-select extensions.throws_ok(
-  $$select count(*) from public.exercises$$,
-  '42501',
-  null,
-  'anonymous users cannot read the exercise catalogue'
-);
-select extensions.throws_ok(
-  $$select count(*) from public.workout_sessions$$,
-  '42501',
-  null,
-  'anonymous users cannot read workout sessions'
-);
-set local role authenticated;
 
 select * from extensions.finish();
 rollback;

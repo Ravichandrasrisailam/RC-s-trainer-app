@@ -1,7 +1,6 @@
 import { useState, useMemo, useEffect } from "react";
 import { Check, ChevronDown, Clock, Dumbbell, Plus, RefreshCw, Trash2, X } from "lucide-react";
 import { PageIntro } from "../components/ui";
-import AdaptiveWorkoutPanel from "../components/AdaptiveWorkoutPanel";
 import { api } from "../api";
 import { isWorkoutSet } from "../lib/validation";
 import { EXERCISE_DATABASE, getAlternatives, getAllMuscles } from "../lib/exercises";
@@ -182,15 +181,6 @@ export default function TrainingPage({
     >
       <div className="goal-chip"><Dumbbell size={15} /> {days || 5}-Day Training Schedule</div>
     </PageIntro>
-
-    {/* Phase 2b: adaptive suggested session (rules engine, own component) */}
-    <AdaptiveWorkoutPanel
-      days={days}
-      isReadOnly={isReadOnly}
-      setToast={setToast}
-      onSetsSaved={savedSets => setRecentSets(current =>
-        [...savedSets, ...current.filter(item => !savedSets.some(saved => saved.id === item.id))].slice(0, 50))}
-    />
 
     {/* Calendar Weekday Navigation Bar */}
     <section className="panel" style={{ padding: "14px 18px", marginBottom: "16px" }}>
