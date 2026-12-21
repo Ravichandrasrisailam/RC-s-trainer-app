@@ -100,6 +100,18 @@ export const api = {
     return data.user;
   },
 
+  // Only called when VITE_ENABLE_GOOGLE_AUTH=true (provider enabled in
+  // Supabase Auth first). Redirects back to the app origin; the session is
+  // picked up by onAuthStateChange / getSession on return, and any OAuth
+  // error parameters are shown in-app (see lib/frontDoor.js).
+  loginWithGoogle: async () => {
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo: window.location.origin }
+    });
+    if (error) throw error;
+  },
+
   signOut: async () => {
     const { error } = await supabase.auth.signOut();
     if (error) throw error;

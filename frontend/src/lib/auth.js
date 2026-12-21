@@ -1,5 +1,10 @@
+import { friendlyOAuthError } from "./frontDoor.js";
+
 export function authErrorMessage(error, action) {
   const message = typeof error?.message === "string" ? error.message.trim() : "";
+  if (/provider is not enabled|unsupported provider/i.test(message)) {
+    return friendlyOAuthError(message);
+  }
   if (message && message !== "{}" && message !== "[object Object]") return message;
 
   const details = [];
