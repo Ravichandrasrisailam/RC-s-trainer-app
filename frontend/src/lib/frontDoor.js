@@ -5,6 +5,8 @@
 export const LANDING_SLIDES = [
   {
     id: "science",
+    image: "/landing/slide-1-training.webp",
+    imageAlt: "Athlete deadlifting a loaded barbell in a dark gym",
     eyebrow: "SCIENCE-BASED TRAINING",
     title: "Train with a reason, not a guess.",
     body: "Every session is built on proven principles — enough volume to grow, enough recovery to come back stronger. Sets, reps and effort are planned, not random.",
@@ -12,13 +14,17 @@ export const LANDING_SLIDES = [
   },
   {
     id: "nutrition",
+    image: "/landing/slide-2-nutrition.webp",
+    imageAlt: "High-protein Indian meal bowl with chicken, rice, dal, eggs and vegetables",
     eyebrow: "NUTRITION THAT ADDS UP",
     title: "Know your macros. Hit your targets.",
     body: "Log real food in real grams — idli, dal, paneer, chicken — and see protein, carbs, fat and calories against targets set for your goal.",
-    points: ["105 Indian + fitness foods in the database", "Progress bars that move as you log"]
+    points: ["Simple Indian foods, real portions","Protein, carbs, fat and calories at a glance"]
   },
   {
     id: "adaptive",
+    image: "/landing/slide-3-adaptive.webp",
+    imageAlt: "Athlete doing dumbbell rows beside a phone showing the workout plan",
     eyebrow: "PLANS THAT ADAPT TO YOU",
     title: "Ate something different? The plan adjusts.",
     body: "Swapped oatmeal for idli? Log it, and the rest of your day rebalances. Trained chest and shoulders today? Tomorrow is back and biceps.",
@@ -26,6 +32,8 @@ export const LANDING_SLIDES = [
   },
   {
     id: "progress",
+    image: "/landing/slide-4-progress.webp",
+    imageAlt: "Athlete tying shoelaces on steps at sunrise",
     eyebrow: "PROGRESS YOU CAN SEE",
     title: "Small wins, stacked daily.",
     body: "Weight, steps, strength and volume in one place, so you can see the trend — not just today's number. Build your profile and your first plan is ready.",

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check } from "lucide-react";
 import { LANDING_SLIDES, clampSlide, nextSlide, previousSlide } from "../lib/frontDoor";
 
@@ -9,6 +9,14 @@ export default function LandingPage({ onSignIn, onCreateAccount }) {
   const touchStartX = useRef(null);
   const slide = LANDING_SLIDES[index];
   const isLast = index === LANDING_SLIDES.length - 1;
+
+  // Preload the remaining slide images so swiping never waits on the network.
+  useEffect(() => {
+    for (const item of LANDING_SLIDES) {
+      const img = new Image();
+      img.src = item.image;
+    }
+  }, []);
 
   function goTo(next) {
     setIndex(clampSlide(next));
@@ -34,6 +42,14 @@ export default function LandingPage({ onSignIn, onCreateAccount }) {
 
   return (
     <main className="landing-shell">
+      <img
+        key={slide.id}
+        className="landing-bg"
+        src={slide.image}
+        alt={slide.imageAlt}
+        fetchPriority={index === 0 ? "high" : "auto"}
+      />
+      <div className="landing-scrim" aria-hidden="true" />
       <header className="landing-topbar">
         <div className="auth-brand landing-brand">
           <span className="brand-mark">RC</span>
